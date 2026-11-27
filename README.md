@@ -98,6 +98,7 @@ Este material sirve para validar que el microservicio gRPC generado responde cor
 - `PostgreSQL/`: scripts, schemas y configuración Docker para PostgreSQL.
 - `OracleDb/`: scripts, schemas y configuración Docker para Oracle.
 - `sqlserver/`: scripts, schemas y configuración Docker para SQL Server.
+- `odoo/`: Odoo 19 con PostgreSQL (`docker compose up -d`, Odoo en `http://localhost:8069`, base en `localhost:5433`, usuario `odoo`/`odoo`) y esquemas de pedidos de ejemplo, para demos de integración de un ERP con archivos y correo.
 - `krakend/`: gateway y adaptadores para exponer GraphQL, gRPC y SOAP como endpoints REST consumibles por la UI.
 - `Kreya/`: proyecto Kreya con colección gRPC Oracle para probar directamente APIs gRPC generadas.
 - `ui_test/`: interfaz de prueba para explorar endpoints, payloads, respuestas y documentación por motor.

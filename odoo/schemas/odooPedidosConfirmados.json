@@ -1,0 +1,20 @@
+{
+  "OdooPedidosRequest": {
+    "specification": "JSON",
+    "domain": "JSON",
+    "limit": 50
+  },
+  "OdooPedidosResponse": {
+    "records": [
+      {
+        "id": 24,
+        "name": "S00024",
+        "date_order": "2026-11-22 17:46:42",
+        "amount_untaxed": 1990.5,
+        "amount_tax": 0.5,
+        "amount_total": 1990.5,
+        "state": "sale"
+      }
+    ]
+  }
+}
