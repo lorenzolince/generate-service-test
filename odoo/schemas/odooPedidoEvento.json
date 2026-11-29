@@ -1,0 +1,16 @@
+{
+  "OdooPedidoEventoRequest": {
+    "id": 25,
+    "name": "S00025",
+    "state": "sale",
+    "amount_total": 752.38,
+    "currency_id": 1,
+    "date_order": "2026-11-28 23:50:42",
+    "invoice_status": "to invoice",
+    "partner_id": 9,
+    "user_id": 2
+  },
+  "OdooPedidoEventoResponse": {
+    "recibido": true
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "torre-control",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Demo Odoo → Generate Service → Oracle: torre de control logística en tiempo real (STOMP)",
+  "scripts": {
+    "dev": "next dev -H 0.0.0.0 -p 3040",
+    "build": "next build",
+    "start": "next start -H 0.0.0.0 -p 3040"
+  },
+  "dependencies": {
+    "@stomp/stompjs": "7.0.0",
+    "next": "15.5.29",
+    "react": "19.1.10",
+    "react-dom": "19.1.10",
+    "sockjs-client": "1.6.1"
+  }
+}

@@ -1,0 +1,198 @@
+{
+  "name" : "LG_REGISTRAR_PEDIDO",
+  "type" : "PROCEDURE",
+  "owner" : "ODOO_DEMO",
+  "packageName" : null,
+  "pipelined" : false,
+  "query" : null,
+  "resulSetCount" : 0,
+  "attrs" : [ {
+    "name" : "id",
+    "inOut" : "IN",
+    "type" : "NUMBER",
+    "typeName" : "NUMBER",
+    "position" : 1
+  }, {
+    "name" : "name",
+    "inOut" : "IN",
+    "type" : "VARCHAR2",
+    "typeName" : "VARCHAR2",
+    "position" : 2
+  }, {
+    "name" : "state",
+    "inOut" : "IN",
+    "type" : "VARCHAR2",
+    "typeName" : "VARCHAR2",
+    "position" : 3
+  }, {
+    "name" : "amount_total",
+    "inOut" : "IN",
+    "type" : "NUMBER",
+    "typeName" : "NUMBER",
+    "position" : 4
+  }, {
+    "name" : "currency_id",
+    "inOut" : "IN",
+    "type" : "NUMBER",
+    "typeName" : "NUMBER",
+    "position" : 5
+  }, {
+    "name" : "date_order",
+    "inOut" : "IN",
+    "type" : "DATE",
+    "typeName" : "DATE",
+    "position" : 6
+  }, {
+    "name" : "invoice_status",
+    "inOut" : "IN",
+    "type" : "VARCHAR2",
+    "typeName" : "VARCHAR2",
+    "position" : 7
+  }, {
+    "name" : "partner_id",
+    "inOut" : "IN",
+    "type" : "NUMBER",
+    "typeName" : "NUMBER",
+    "position" : 8
+  }, {
+    "name" : "user_id",
+    "inOut" : "IN",
+    "type" : "NUMBER",
+    "typeName" : "NUMBER",
+    "position" : 9
+  }, {
+    "name" : "pedido_id",
+    "inOut" : "OUT",
+    "type" : "NUMBER",
+    "typeName" : "NUMBER",
+    "position" : 10
+  }, {
+    "name" : "resultado",
+    "inOut" : "OUT",
+    "type" : "OBJECT",
+    "typeName" : "LG_PEDIDO_OBJ",
+    "position" : 11
+  } ],
+  "typesObject" : [ {
+    "nameType" : "LG_RUTA_OBJ",
+    "argType" : null,
+    "attr" : [ {
+      "name" : "codigo",
+      "type" : "VARCHAR2",
+      "typeName" : "VARCHAR2",
+      "position" : 1
+    }, {
+      "name" : "nombre",
+      "type" : "VARCHAR2",
+      "typeName" : "VARCHAR2",
+      "position" : 2
+    }, {
+      "name" : "zona",
+      "type" : "VARCHAR2",
+      "typeName" : "VARCHAR2",
+      "position" : 3
+    }, {
+      "name" : "transportista",
+      "type" : "VARCHAR2",
+      "typeName" : "VARCHAR2",
+      "position" : 4
+    } ]
+  }, {
+    "nameType" : "LG_EVENTO_TAB",
+    "argType" : "LG_EVENTO_OBJ",
+    "attr" : [ ]
+  }, {
+    "nameType" : "LG_EVENTO_OBJ",
+    "argType" : null,
+    "attr" : [ {
+      "name" : "estado_odoo",
+      "type" : "VARCHAR2",
+      "typeName" : "VARCHAR2",
+      "position" : 1
+    }, {
+      "name" : "estado_logistico",
+      "type" : "VARCHAR2",
+      "typeName" : "VARCHAR2",
+      "position" : 2
+    }, {
+      "name" : "total",
+      "type" : "DOUBLE",
+      "typeName" : "DOUBLE",
+      "position" : 3
+    }, {
+      "name" : "recibido_en",
+      "type" : "TIMESTAMP",
+      "typeName" : "TIMESTAMP",
+      "position" : 4
+    } ]
+  }, {
+    "nameType" : "LG_PEDIDO_OBJ",
+    "argType" : null,
+    "attr" : [ {
+      "name" : "id",
+      "type" : "NUMBER",
+      "typeName" : "NUMBER",
+      "position" : 1
+    }, {
+      "name" : "referencia",
+      "type" : "VARCHAR2",
+      "typeName" : "VARCHAR2",
+      "position" : 2
+    }, {
+      "name" : "cliente_id",
+      "type" : "NUMBER",
+      "typeName" : "NUMBER",
+      "position" : 3
+    }, {
+      "name" : "total",
+      "type" : "DOUBLE",
+      "typeName" : "DOUBLE",
+      "position" : 4
+    }, {
+      "name" : "estado_odoo",
+      "type" : "VARCHAR2",
+      "typeName" : "VARCHAR2",
+      "position" : 5
+    }, {
+      "name" : "estado_factura",
+      "type" : "VARCHAR2",
+      "typeName" : "VARCHAR2",
+      "position" : 6
+    }, {
+      "name" : "estado_logistico",
+      "type" : "VARCHAR2",
+      "typeName" : "VARCHAR2",
+      "position" : 7
+    }, {
+      "name" : "prioridad",
+      "type" : "VARCHAR2",
+      "typeName" : "VARCHAR2",
+      "position" : 8
+    }, {
+      "name" : "fecha_despacho",
+      "type" : "DATE",
+      "typeName" : "DATE",
+      "position" : 9
+    }, {
+      "name" : "mensaje",
+      "type" : "VARCHAR2",
+      "typeName" : "VARCHAR2",
+      "position" : 10
+    }, {
+      "name" : "actualizado_en",
+      "type" : "TIMESTAMP",
+      "typeName" : "TIMESTAMP",
+      "position" : 11
+    }, {
+      "name" : "ruta",
+      "type" : "OBJECT",
+      "typeName" : "LG_RUTA_OBJ",
+      "position" : 12
+    }, {
+      "name" : "historial",
+      "type" : "COLLECTION",
+      "typeName" : "LG_EVENTO_TAB",
+      "position" : 13
+    } ]
+  } ]
+}
