@@ -30,7 +30,6 @@ Odoo ──webhook──▶ ① REST ──▶ RabbitMQ odoo.ventas ──▶ �
 | `schemas/odooPedidoEvento.json` | Contrato del webhook de Odoo para el micro ① (REST) |
 | `schemas/Procedure/LG_REGISTRAR_PEDIDO.json` | Esquema del PL del micro ②, para generar **por archivo** sin datasource |
 | `schemas/Procedure/LG_TABLERO_PEDIDOS.json` | Esquema del PL del micro ③, para generar **por archivo** sin datasource |
-| `schemas/odooPedidosConfirmados.json`, `odooPedidosCsv.json` | Variante anterior: job que consulta Odoo por JSON-2, CSV por SFTP y PDF por correo |
 | `torre-control/` | Pantalla Next.js (`npm install && npm run dev`, puerto 3040) |
 
 ## 1. Oracle
