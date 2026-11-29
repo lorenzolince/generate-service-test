@@ -1,88 +1,312 @@
 # Demo Odoo → Generate Service → Oracle → Torre de control
 
-Caso de uso de integración entre dos sistemas que no se conocen: **Odoo** (ventas) y el sistema
-de un **operador logístico** en **Oracle**. Generate Service los conecta con tres microservicios
-generados, sin programar la integración, y el resultado se ve en vivo en una pantalla web.
+Caso de uso de integración entre dos sistemas que no se conocen:
+
+- **Odoo** (ventas): un pedido de venta se confirma.
+- **Operador logístico** (Oracle): recibe el pedido, decide prioridad, ruta, transportista y
+  fecha de despacho, y guarda el historial.
+
+Generate Service los conecta con **tres microservicios generados**, sin programar la
+integración, y el resultado se ve **en vivo** en una pantalla web (torre de control).
 
 ```
-Odoo ──webhook──▶ ① REST ──▶ RabbitMQ odoo.ventas ──▶ ② listener ──▶ Oracle (PL)
-                                                         │ respuesta del PL
-                                                         ▼ WebSocket
-                         Torre de control (Next.js) ◀── ③ WebSocket (STOMP)
+                 webhook (POST JSON)
+Odoo ─────────────────────────────▶ ① DemoOdoo (REST)            :8085
+ (regla de automatización)                │ reenvía el request (camelCase)
+                                          ▼
+                                    RabbitMQ  cola odoo.ventas    :5672
+                                          │
+                                          ▼
+                                    ② LogisticaPedidos (listener) :8086
+                                          │ llama al PL
+                                          ▼
+                                    Oracle  LG_REGISTRAR_PEDIDO   :1521
+                                          │ respuesta del PL (objeto con ruta e historial)
+                                          ▼ WebSocket STOMP
+                                    ③ TorreControl (WebSocket)    :8087
+                                          │ LG_TABLERO_PEDIDOS → /topic/lgTableroPedidos
+                                          ▼
+                                    Torre de control (Next.js)    :3040
 ```
 
-| Pieza | Qué hace |
-|---|---|
-| Odoo | Una regla de automatización envía un webhook al confirmar un pedido de venta |
-| ① REST | Recibe el webhook (contrato `schemas/odooPedidoEvento.json`) y lo deja en la cola `odoo.ventas` |
-| ② Listener RabbitMQ | Llama a `LG_REGISTRAR_PEDIDO`: registra el pedido y decide prioridad, ruta y fecha de despacho. Envía la respuesta al ③ por WebSocket |
-| ③ WebSocket | `LG_TABLERO_PEDIDOS` devuelve el tablero (pedidos con su ruta y su historial) y lo publica a todas las pantallas |
-| `torre-control/` | Pantalla Next.js que se suscribe al ③ |
-
-## Contenido
+## Contenido de esta carpeta
 
 | Carpeta / archivo | Uso |
 |---|---|
 | `docker-compose.yml` | Odoo 19 + PostgreSQL para la demo |
 | `oracle/01_usuario.sql` | Crea el esquema `ODOO_DEMO` (ejecutar como `SYSTEM`) |
-| `oracle/02_logistica.sql` | Tablas, tipos (`LG_PEDIDO_OBJ` con `RUTA` y `HISTORIAL`) y procedimientos (ejecutar como `ODOO_DEMO`; recrea todo) |
+| `oracle/02_logistica.sql` | Tablas, tipos y procedimientos del operador logístico (ejecutar como `ODOO_DEMO`; **recrea todo**) |
 | `oracle/03_limpiar_demo.sql` | Deja la demo sin pedidos entre ensayos |
-| `schemas/odooPedidoEvento.json` | Contrato del webhook de Odoo para el micro ① (REST) |
-| `schemas/Procedure/LG_REGISTRAR_PEDIDO.json` | Esquema del PL del micro ②, para generar **por archivo** sin datasource |
-| `schemas/Procedure/LG_TABLERO_PEDIDOS.json` | Esquema del PL del micro ③, para generar **por archivo** sin datasource |
-| `torre-control/` | Pantalla Next.js (`npm install && npm run dev`, puerto 3040) |
+| `schemas/odooPedidoEvento.json` | Contrato del webhook de Odoo para el micro ① |
+| `schemas/Procedure/LG_REGISTRAR_PEDIDO.json` | Esquema del PL del micro ②, para generar **por archivo** (sin datasource) |
+| `schemas/Procedure/LG_TABLERO_PEDIDOS.json` | Esquema del PL del micro ③, para generar **por archivo** (sin datasource) |
+| `torre-control/` | Pantalla Next.js de la torre de control |
 
-## 1. Oracle
+## Puertos
+
+| Pieza | Puerto | Notas |
+|---|---|---|
+| Odoo | 8069 | `docker-compose.yml` de esta carpeta |
+| PostgreSQL de Odoo | 5433 | usuario `odoo` / `odoo` |
+| ① `DemoOdoo` (REST) | 8085 | recibe el webhook en `/api/odooPedidoEvento` |
+| ② `LogisticaPedidos` (listener) | 8086 | sin endpoints públicos: consume la cola |
+| ③ `TorreControl` (WebSocket) | 8087 | servidor STOMP en `/torrecontrol` (SockJS) |
+| Torre de control (Next.js) | 3040 | `torre-control/` |
+| RabbitMQ | 5672 / 15672 | AMQP / consola web |
+| Oracle | 1521 | service name `XE` (Oracle XE 11g en las pruebas) |
+
+## Qué usa de Odoo (ventas)
+
+Se usa la aplicación **Ventas** y las **reglas de automatización** de Odoo (módulo
+`base_automation`, incluido en Community). No se usa la API externa de Odoo para leer: es Odoo
+quien **avisa** a Generate Service en el momento.
+
+**Modelo:** `sale.order` (Orden de venta).
+
+**Estados del pedido** (`state`), los eventos que puede disparar:
+
+| `state` | En Odoo | En logística (Oracle) |
+|---|---|---|
+| `draft` | Cotización | PRE-REGISTRO |
+| `sent` | Cotización enviada | PRE-REGISTRO |
+| `sale` | Orden de venta (confirmada) | PROGRAMADO (prioridad, ruta y fecha de despacho) |
+| `cancel` | Cancelado | CANCELADO (despacho liberado) |
+
+**Estado de la factura** (`invoice_status`): `no` (nada que facturar), `to invoice` (por
+facturar), `invoiced` (facturado), `upselling` (venta adicional).
+
+**Webhook de salida:** la acción «Enviar notificación webhook» de una regla de automatización
+hace un `POST` con `Content-Type: application/json` y los campos elegidos. Odoo agrega siempre
+`_action`, `_id` y `_model`; las relaciones (cliente, vendedor, moneda) llegan **solo como
+número**:
+
+```json
+{
+  "_action": "Enviar notificación webhook(#3)",
+  "_id": 27,
+  "_model": "sale.order",
+  "id": 27,
+  "name": "S00027",
+  "state": "sale",
+  "amount_total": 2700.0,
+  "currency_id": 1,
+  "date_order": "2026-11-29 05:03:00",
+  "invoice_status": "to invoice",
+  "partner_id": 10,
+  "user_id": 2
+}
+```
+
+El contrato del micro ① (`schemas/odooPedidoEvento.json`) no incluye `_action`, `_id` ni
+`_model`: la API generada los ignora. Odoo espera la respuesta muy poco tiempo y no la usa; por
+eso el ① solo deja el evento en la cola y responde de inmediato.
+
+> Para mostrar el **nombre del cliente** habría que consultarlo a Odoo con su API externa
+> JSON-2 (`POST /json/2/res.partner/read`, encabezados `Authorization: bearer <API key>` y
+> `X-Odoo-Database: <base>`), o mantener un catálogo en Oracle. La documentación de los modelos
+> está en `http://<odoo>/doc`. En Odoo Online la API externa solo está en el plan Custom.
+
+## Paso 1. Odoo
 
 ```bash
-# como SYSTEM
+docker compose up -d          # http://localhost:8069
+```
+
+1. La primera vez, crear la base de datos desde esa pantalla y marcar **datos de demostración**
+   (clientes, productos y pedidos de ejemplo).
+2. Instalar la aplicación **Ventas**.
+3. Activar el modo desarrollador: `http://localhost:8069/odoo?debug=1`.
+4. **Aplicaciones** → quitar el filtro «Aplicaciones» del buscador → buscar `automat` →
+   **Reglas de automatización** (`base_automation`) → **Activar**.
+
+## Paso 2. Oracle
+
+```sql
+-- como SYSTEM
 @oracle/01_usuario.sql
-# como ODOO_DEMO / OdooDemo2026
+-- como ODOO_DEMO / OdooDemo2026
 @oracle/02_logistica.sql
 ```
 
-Los parámetros de entrada de `LG_REGISTRAR_PEDIDO` van **sin prefijo** (`AMOUNT_TOTAL`, no
-`P_AMOUNT_TOTAL`): Generate Service los convierte a camelCase (`amountTotal`) y así coinciden
-con el mensaje de la cola. Las fechas con hora de los tipos de salida son `TIMESTAMP`, porque
-Generate Service genera `DATE` como fecha sin hora.
+Objetos creados en `ODOO_DEMO`:
 
-## 2. Odoo: regla de automatización
-
-Con el modo desarrollador (`/odoo?debug=1`): **Ajustes → Técnico → Automatización → Reglas de
-automatización → Nuevo**.
-
-- **Modelo:** Orden de venta (`sale.order`)
-- **Disparador:** El estado está establecido como → Orden de venta
-- **Acción:** Enviar notificación webhook, URL del micro ① (`http://<host>:8085/api/odooPedidoEvento`)
-- **Campos:** Referencia de la orden, Estado, Cliente, Total, Fecha de la orden, Estado de la
-  factura, Vendedor, Moneda
-
-Para ver todo el ciclo, agregar dos reglas más con la misma acción: «Al crear» (cotización) y
-«El estado está establecido como → Cancelado». Odoo agrega siempre `_action`, `_id` y `_model`;
-el contrato no los incluye y la API generada los ignora.
-
-## 3. Micros generados (Generate Service)
-
-| Micro | Configuración |
+| Objeto | Qué es |
 |---|---|
-| ① `DemoOdoo` | REST, origen REST sin endpoint (reenvía el request), envío RabbitMQ a `odoo.ventas`, contrato `schemas/odooPedidoEvento.json`. En su `.env`: `ODOOPEDIDOEVENTO_SEND_NAMING='camel'` para enviar en camelCase |
-| ② `LogisticaPedidos` | RABBIT_MQ `registrarPedido`, cola `odoo.ventas` (`RABBIT_QUEUE_REGISTRARPEDIDO`), origen Oracle `LG_REGISTRAR_PEDIDO`, envío WEB_SOCKET de la respuesta a `http://<host>:8087/torrecontrol`, canal `/app/lgTableroPedidos` |
-| ③ `TorreControl` | Pestaña WebSocket, origen Oracle `LG_TABLERO_PEDIDOS`. Servidor STOMP `/torrecontrol` (nombre del proyecto en minúsculas), destino `/app/lgTableroPedidos`, tópico `/topic/lgTableroPedidos` |
+| `LG_PEDIDO`, `LG_PEDIDO_EVENTO` | Pedido según logística e historial de eventos |
+| `LG_RUTA_OBJ` | Ruta: código, nombre, zona y transportista |
+| `LG_EVENTO_OBJ` / `LG_EVENTO_TAB` | Un evento del historial / la colección |
+| `LG_PEDIDO_OBJ` / `LG_PEDIDO_TAB` | Pedido con `RUTA` (objeto) e `HISTORIAL` (colección) / el tablero |
+| `LG_REGISTRAR_PEDIDO` | **Micro ②.** Entrada: los campos del webhook, uno por parámetro. Salida: `PEDIDO_ID` y `RESULTADO` (`LG_PEDIDO_OBJ`) |
+| `LG_TABLERO_PEDIDOS` | **Micro ③.** Salida: `PEDIDOS` (`LG_PEDIDO_TAB`), los últimos 50, el más reciente primero |
 
-El listener ② declara su propia cola `odoo.ventas` (con su exchange para reintentos): no crearla
-a mano antes, o RabbitMQ rechaza la declaración por argumentos distintos.
+Reglas del operador (en `LG_REGISTRAR_PEDIDO`):
 
-Variables de RabbitMQ en ① y ②: `AMQP_HOST`, `AMQP_PORT`, `AMQP_USER`, `AMQP_PASSWORD` y, si se
-usa un vhost propio, `SPRING_RABBITMQ_VIRTUALHOST`.
+- prioridad **ALTA** si el total es ≥ 1.000, si no **NORMAL**;
+- despacho en 1 día hábil (ALTA) o 2 (NORMAL), sin sábados ni domingos;
+- ruta Norte, Centro o Sur según el cliente.
 
-## 4. Torre de control
+Dos detalles de diseño para que Generate Service los genere bien:
+
+- Los parámetros de entrada van **sin prefijo** (`AMOUNT_TOTAL`, no `P_AMOUNT_TOTAL`): Generate
+  Service los convierte a camelCase (`amountTotal`) y así coinciden con el mensaje de la cola.
+- Las fechas con hora de los tipos de salida son `TIMESTAMP`: Generate Service genera `DATE` como
+  fecha sin hora.
+
+## Paso 3. Datasource en Generate Service
+
+**Datasources → Oracle → Agregar datasource:** host de Oracle, puerto `1521`, service name `XE`,
+usuario `ODOO_DEMO`, contraseña `OdooDemo2026`. Probar conexión: debe listar el esquema
+`ODOO_DEMO`.
+
+Si no hay acceso a la base desde Generate Service, los micros ② y ③ se pueden generar **por
+archivo** con los esquemas de `schemas/Procedure/`.
+
+## Paso 4. Micros en Generate Service
+
+Generarlos en este orden (el ② necesita la dirección del ③). En todos: servidor `EMBEDDED`,
+entrega «Código fuente» (o la que se prefiera) y el mismo paquete (por ejemplo `com.test.demo`).
+
+### ③ TorreControl (pestaña WebSocket)
+
+| Campo | Valor |
+|---|---|
+| Proyecto | `TorreControl` |
+| Origen | Base de datos → Oracle → datasource `ODOO_DEMO` → esquema `ODOO_DEMO` |
+| Procedimiento | `LG_TABLERO_PEDIDOS` (solo ese) |
+
+El nombre del método sale del PL: **`lgTableroPedidos`**. Rutas que genera:
+
+- servidor STOMP: `/torrecontrol` (nombre del proyecto en minúsculas, con SockJS);
+- los clientes envían a `/app/lgTableroPedidos`;
+- el tablero se publica en `/topic/lgTableroPedidos`.
+
+`.env`: `PORT='8087'`.
+
+### ② LogisticaPedidos (Multi Tech)
+
+| Paso del asistente | Valor |
+|---|---|
+| Método | Tecnología `RABBIT_MQ`, nombre `registrarPedido` |
+| Entrega | `WEB_SOCKET`, **Response** (envía la respuesta del PL), sin autenticación |
+| Url | `http://<host del ③>:8087/torrecontrol` |
+| Endpoint | `/app/lgTableroPedidos` |
+| Origen | Base de datos → datasource `ODOO_DEMO` → Procedure → `LG_REGISTRAR_PEDIDO` |
+
+`.env`:
+
+```
+AMQP_HOST='<host de RabbitMQ>'
+AMQP_PORT='5672'
+AMQP_USER='<usuario>'
+AMQP_PASSWORD='<contraseña>'
+SPRING_RABBITMQ_VIRTUALHOST='<vhost, si no es />'
+RABBIT_QUEUE_REGISTRARPEDIDO='odoo.ventas'
+REGISTRARPEDIDO_SEND_WSOK='http://<host del ③>:8087/torrecontrol'
+PORT='8086'
+```
+
+El ② **declara su propia cola** `odoo.ventas` (con un exchange para reintentos). No crear la
+cola a mano antes: RabbitMQ rechazaría la declaración por argumentos distintos
+(`PRECONDITION_FAILED - inequivalent arg 'x-dead-letter-exchange'`). Por eso conviene arrancar
+el ② antes que el ①.
+
+### ① DemoOdoo (Multi Tech)
+
+| Paso del asistente | Valor |
+|---|---|
+| Método | Tecnología `REST`, nombre `odooPedidoEvento` |
+| Entrega | `RABBIT_MQ`, path `odoo.ventas`, **Request** (reenvía el JSON recibido) |
+| Origen | REST **sin endpoint**: el micro solo reenvía lo que recibe |
+| Contrato | adjuntar `schemas/odooPedidoEvento.json` |
+
+`.env`:
+
+```
+AMQP_HOST='<host de RabbitMQ>'
+AMQP_PORT='5672'
+AMQP_USER='<usuario>'
+AMQP_PASSWORD='<contraseña>'
+SPRING_RABBITMQ_VIRTUALHOST='<vhost, si no es />'
+ODOOPEDIDOEVENTO_SEND_QUEUE='odoo.ventas'
+ODOOPEDIDOEVENTO_SEND_NAMING='camel'
+PORT='8085'
+```
+
+`ODOOPEDIDOEVENTO_SEND_NAMING='camel'` publica el mensaje en camelCase (`amountTotal`,
+`partnerId`…), igual que los nombres que Generate Service da a los parámetros del PL. Sin la
+variable se envía como el contrato (`snake_case`) y el ② también lo lee, porque la biblioteca
+acepta ambas convenciones al recibir. Requiere `llince-call-api` 2.0 publicada desde el
+29-nov-2026: si se compiló antes, borrar `~/.m2/repository/com/llince/call/api/llince-call-api/2.0`
+o compilar con `mvn -U`.
+
+### Cómo se levantan
+
+Cada proyecto generado trae `.env`, `docker-compose.yml`, `Dockerfile`, `runJar.sh` y `runJar.bat`:
+
+```bash
+mvn clean package -DskipTests
+docker compose up -d --build      # usa PORT del .env
+# o sin Docker:
+./runJar.sh
+```
+
+Orden recomendado: Oracle y RabbitMQ → ③ → ② → ① → torre de control → regla en Odoo.
+
+## Paso 5. Regla de automatización en Odoo
+
+Con el modo desarrollador: **Ajustes → Técnico → Automatización → Reglas de automatización →
+Nuevo**.
+
+| Campo | Valor |
+|---|---|
+| Modelo | Orden de venta (`sale.order`) |
+| Activar | El estado está establecido como → **Orden de venta** |
+| Acción | **Enviar notificación webhook** |
+| URL | `http://<host del ①>:8085/api/odooPedidoEvento` (si Odoo corre en Docker y el ① en el mismo equipo: `http://host.docker.internal:8085/api/odooPedidoEvento`) |
+| Campos | Referencia de la orden, Estado, Cliente, Total, Fecha de la orden, Estado de la factura, Vendedor, Moneda |
+
+Mientras se elige cada campo, Odoo muestra la «Carga útil de ejemplo» con el JSON que enviará.
+
+Para ver todo el ciclo en la torre de control, crear dos reglas más con la **misma acción y la
+misma URL**:
+
+- **Activar:** Al crear → la cotización aparece como PRE-REGISTRO;
+- **Activar:** El estado está establecido como → **Cancelado** → la tarjeta pasa a CANCELADO.
+
+## Paso 6. Torre de control
 
 ```bash
 cd torre-control
-cp .env.example .env.local   # URL del micro ③ y método
+cp .env.example .env.local
+# NEXT_PUBLIC_TORRE_WS_URL=http://<host del ③>:8087/torrecontrol
+# NEXT_PUBLIC_TORRE_METODO=lgTableroPedidos
 npm install
-npm run dev                  # http://localhost:3040
+npm run dev                       # http://localhost:3040
+# producción: npx next build && npx next start -H 0.0.0.0 -p 3040
 ```
 
-Confirmar una cotización con productos en Odoo: la tarjeta aparece en segundos con su prioridad,
-ruta, transportista, fecha de despacho e historial.
+Al abrir, la pantalla se suscribe a `/topic/lgTableroPedidos` y pide el tablero a
+`/app/lgTableroPedidos`. Cada evento que procesa el ② vuelve a publicar el tablero en todas las
+pantallas abiertas.
+
+## Probar
+
+1. En Odoo: **Ventas → Nuevo**, elegir un cliente y agregar productos (con total ≥ 1.000 sale
+   prioridad ALTA).
+2. **Confirmar**. En segundos aparece la tarjeta en la torre de control con su estado,
+   prioridad, ruta, transportista, fecha de despacho e historial.
+3. Con las reglas de cotización y cancelación, **Cancelar** el pedido: la tarjeta pasa a rojo y
+   el historial muestra los tres pasos.
+
+Entre ensayos: `@oracle/03_limpiar_demo.sql` (como `ODOO_DEMO`).
+
+## Si algo falla
+
+| Síntoma | Causa probable |
+|---|---|
+| Odoo confirma pero nada llega a la cola | URL del webhook: desde un contenedor, `localhost` es el propio contenedor; usar la IP del equipo o `host.docker.internal` |
+| El ② no arranca: `PRECONDITION_FAILED … x-dead-letter-exchange` | La cola `odoo.ventas` se creó a mano; borrarla y dejar que la declare el ② |
+| El ① responde 200 pero la cola queda vacía | `llince-call-api` 2.0 anterior al 29-nov en el caché de Maven; compilar con `mvn -U` |
+| El historial no muestra la hora | El ③ o el ② se generaron antes de pasar `RECIBIDO_EN` / `ACTUALIZADO_EN` a `TIMESTAMP`; regenerarlos |
+| La pantalla dice «Conectando…» | `NEXT_PUBLIC_TORRE_WS_URL` debe ser alcanzable desde el **navegador** (IP del servidor, no `localhost` si se abre desde otro equipo) |
+| 400 en el ① con un pedido sin vendedor | Odoo envía `false` en campos vacíos; usar pedidos con cliente, vendedor y moneda |
