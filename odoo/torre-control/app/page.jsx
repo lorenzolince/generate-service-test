@@ -161,7 +161,7 @@ function Kpi({ titulo, valor, tono }) {
 
 function Flujo({ pulso }) {
   const pasos = [
-    ["Odoo", "Venta confirmada"],
+    ["Odoo", "Cotización, venta o cancelación"],
     ["① Webhook REST", "Recibe y encola"],
     ["RabbitMQ", "odoo.ventas"],
     ["② Listener", "Lee la cola"],
@@ -196,7 +196,7 @@ function Pedido({ p, nuevo }) {
       </div>
       <div className="fila datos">
         <span className="total">{moneda.format(Number(campo(p, "total") || 0))}</span>
-        {prioridad && <span className={`prioridad ${prioridad === "ALTA" ? "alta" : ""}`}>Prioridad {prioridad.toLowerCase()}</span>}
+        {prioridad && estado.clase !== "cancelado" && <span className={`prioridad ${prioridad === "ALTA" ? "alta" : ""}`}>Prioridad {prioridad.toLowerCase()}</span>}
       </div>
       <p className="mensaje">{campo(p, "mensaje")}</p>
 

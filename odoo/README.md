@@ -270,8 +270,15 @@ Mientras se elige cada campo, Odoo muestra la «Carga útil de ejemplo» con el 
 Para ver todo el ciclo en la torre de control, crear dos reglas más con la **misma acción y la
 misma URL**:
 
-- **Activar:** Al crear → la cotización aparece como PRE-REGISTRO;
+- **Activar:** El estado está establecido como → **Cotización** → la cotización aparece como
+  PRE-REGISTRO en cuanto se guarda (Odoo guarda solo al cambiar de pestaña o salir del
+  formulario). Agregar los productos antes de guardar: mientras sigue en cotización, los cambios
+  no se reenvían porque el estado no cambia;
 - **Activar:** El estado está establecido como → **Cancelado** → la tarjeta pasa a CANCELADO.
+
+En cada regla, **Aplicar en** debe tener el mismo estado que **Activar** (al duplicar una regla
+se copia el filtro anterior y la regla nunca se dispara). «Enviar» no genera eventos: en una
+orden de venta solo abre el correo, y en una cotización la pasa a `sent`, que no tiene regla.
 
 ## Paso 6. Torre de control
 
