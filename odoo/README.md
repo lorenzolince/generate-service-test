@@ -1,5 +1,13 @@
 # Demo Odoo → Generate Service → Oracle → Torre de control
 
+![Generate Service](img/00-generate-service.png)
+
+🎬 **Video de la demo:** https://www.youtube.com/watch?v=mdBwD-1yBEw
+
+En el video los micros ② y ③ se generan con el **datasource configurado en el servidor** de
+Generate Service. Esta guía muestra paso a paso la otra forma, **por archivo de esquema**, para
+que la repitas sin dar acceso a tu base de datos.
+
 Caso de uso de integración entre dos sistemas que no se conocen:
 
 - **Odoo** (ventas): un pedido de venta se confirma.
@@ -29,6 +37,21 @@ Odoo ─────────────────────────
                                     Torre de control (Next.js)    :3040
 ```
 
+## Dos formas de levantar los micros
+
+- **Prueba local con el cliente de Generate Service** (entrega «Local test»): el cliente local
+  compila y despliega cada micro en Docker, detrás de su nginx en `http://localhost:8082`, con el
+  nombre del proyecto como ruta (`/demoodoo`, `/logisticapedidos`, `/torrecontrol`). Es la forma
+  de las capturas de esta guía.
+- **Cada micro por su cuenta** (código fuente o binario): cada uno con su puerto (8085, 8086 y
+  8087), como en el diagrama.
+
+| Dirección | Local test (cliente local) | Cada micro por su cuenta |
+|---|---|---|
+| Webhook de Odoo → ① | `http://host.docker.internal:8082/demoodoo/api/odooPedidoEvento` | `http://<host del ①>:8085/api/odooPedidoEvento` |
+| ② → ③ (URL del WebSocket) | `http://torrecontrol:8080/torrecontrol` (misma red Docker del cliente) | `http://<host del ③>:8087/torrecontrol` |
+| Torre de control → ③ | `http://localhost:8082/torrecontrol/torrecontrol` | `http://<host del ③>:8087/torrecontrol` |
+
 ## Contenido de esta carpeta
 
 | Carpeta / archivo | Uso |
@@ -41,6 +64,7 @@ Odoo ─────────────────────────
 | `schemas/Procedure/LG_REGISTRAR_PEDIDO.json` | Esquema del PL del micro ②, para generar **por archivo** (sin datasource) |
 | `schemas/Procedure/LG_TABLERO_PEDIDOS.json` | Esquema del PL del micro ③, para generar **por archivo** (sin datasource) |
 | `torre-control/` | Pantalla Next.js de la torre de control |
+| `img/` | Capturas de esta guía |
 
 ## Puertos
 
@@ -119,6 +143,8 @@ docker compose up -d          # http://localhost:8069
 4. **Aplicaciones** → quitar el filtro «Aplicaciones» del buscador → buscar `automat` →
    **Reglas de automatización** (`base_automation`) → **Activar**.
 
+![Pedidos de venta en Odoo](img/01-odoo-ventas.png)
+
 ## Paso 2. Oracle
 
 ```sql
@@ -138,6 +164,8 @@ Objetos creados en `ODOO_DEMO`:
 | `LG_PEDIDO_OBJ` / `LG_PEDIDO_TAB` | Pedido con `RUTA` (objeto) e `HISTORIAL` (colección) / el tablero |
 | `LG_REGISTRAR_PEDIDO` | **Micro ②.** Entrada: los campos del webhook, uno por parámetro. Salida: `PEDIDO_ID` y `RESULTADO` (`LG_PEDIDO_OBJ`) |
 | `LG_TABLERO_PEDIDOS` | **Micro ③.** Salida: `PEDIDOS` (`LG_PEDIDO_TAB`), los últimos 50, el más reciente primero |
+
+![Procedimiento LG_REGISTRAR_PEDIDO en SQL Developer](img/02-oracle-sqldeveloper.png)
 
 Reglas del operador (en `LG_REGISTRAR_PEDIDO`):
 
@@ -161,6 +189,15 @@ usuario `ODOO_DEMO`, contraseña `OdooDemo2026`. Probar conexión: debe listar e
 Si no hay acceso a la base desde Generate Service, los micros ② y ③ se pueden generar **por
 archivo** con los esquemas de `schemas/Procedure/`.
 
+> **Con esquemas, la conexión a Oracle se configura en el cliente local.** Generar por archivo no
+> envía la conexión a Generate Service: las APIs que usan Oracle (② y ③) toman su conexión del
+> cliente local. En el cliente (`http://localhost:8082/clg_service`) → **Configuración →
+> Conexiones de datos**, fila **ORACLE**: host, puerto `1521`, servicio `XE`, usuario `ODOO_DEMO`,
+> contraseña, marcar **Activo** y **Guardar**. Esta configuración es **local**: las credenciales
+> se quedan en tu red y sirven para todas las APIs que despliega el cliente.
+
+![Conexiones de datos en el cliente local](img/03-cliente-conexiones.png)
+
 ## Paso 4. Micros en Generate Service
 
 Generarlos en este orden (el ② necesita la dirección del ③). En todos: servidor `EMBEDDED`,
@@ -181,6 +218,19 @@ El nombre del método sale del PL: **`lgTableroPedidos`**. Rutas que genera:
 - el tablero se publica en `/topic/lgTableroPedidos`.
 
 `.env`: `PORT='8087'`.
+
+**En imágenes (por archivo, Local test):** pestaña **WebSocket**, origen `API_SOURCES`, base
+`ORACLE`; en la fila, **Upload file** con `schemas/Procedure/LG_TABLERO_PEDIDOS.json`.
+
+![Adjuntar el esquema LG_TABLERO_PEDIDOS](img/03-torre-1-adjuntar-esquema.png)
+
+El nombre del método sale del esquema: `lgTableroPedidos`.
+
+![Método lgTableroPedidos](img/03-torre-2-metodo.png)
+
+Con la fila lista, elegir **Local test** y **Generate API**.
+
+![Generar TorreControl](img/03-torre-3-generar.png)
 
 ### ② LogisticaPedidos (Multi Tech)
 
@@ -204,6 +254,34 @@ RABBIT_QUEUE_REGISTRARPEDIDO='odoo.ventas'
 REGISTRARPEDIDO_SEND_WSOK='http://<host del ③>:8087/torrecontrol'
 PORT='8086'
 ```
+
+**En imágenes (por archivo, Local test):** **Multi Tech → Add method**.
+
+1. Método `registrarPedido`, tecnología `RABBIT_MQ`, origen `DATABASE`, integrar: **Yes**.
+
+   ![Método registrarPedido](img/02-listener-1-metodo.png)
+
+2. Entrega `WEB_SOCKET` con **Response**, sin autenticación; Url y endpoint del ③.
+
+   ![Entrega por WebSocket](img/02-listener-2-envio-websocket.png)
+
+3. Origen `ORACLE` con **Upload schema file**.
+
+   ![Origen por archivo](img/02-listener-3-origen-archivo.png)
+
+4. **Upload file** con `schemas/Procedure/LG_REGISTRAR_PEDIDO.json`.
+
+   ![Adjuntar LG_REGISTRAR_PEDIDO](img/02-listener-4-adjuntar-esquema.png)
+
+   ![Esquema adjunto](img/02-listener-5-esquema.png)
+
+5. Revisar el resumen y **To register**.
+
+   ![Resumen del listener](img/02-listener-6-resumen.png)
+
+6. **Local test** y **Generate API**.
+
+   ![Generar LogisticaPedidos](img/02-listener-7-generar.png)
 
 El ② **declara su propia cola** `odoo.ventas` (con un exchange para reintentos). No crear la
 cola a mano antes: RabbitMQ rechazaría la declaración por argumentos distintos
@@ -239,6 +317,31 @@ acepta ambas convenciones al recibir. Requiere `llince-call-api` 2.0 publicada d
 29-nov-2026: si se compiló antes, borrar `~/.m2/repository/com/llince/call/api/llince-call-api/2.0`
 o compilar con `mvn -U`.
 
+La variable se crea una sola vez en **Environment** de la plataforma (en `.env`) y se escribe en
+cada proyecto que la usa; el `.env` del ① debe quedar con `ODOOPEDIDOEVENTO_SEND_NAMING='camel'`.
+
+![Variable ODOOPEDIDOEVENTO_SEND_NAMING en Environment](img/04-env-send-naming.png)
+
+**En imágenes (Local test):** **Multi Tech → Add method**.
+
+1. Método `odooPedidoEvento`, tecnología `REST`, origen `REST`, integrar: **Yes**.
+
+   ![Método odooPedidoEvento](img/01-webhook-1-metodo.png)
+
+2. En **Source details**, **Upload file** con `schemas/odooPedidoEvento.json`.
+
+   ![Adjuntar el contrato del webhook](img/01-webhook-2-adjuntar-contrato.png)
+
+   ![Contrato adjunto](img/01-webhook-3-contrato.png)
+
+3. Resumen: envío `RABBIT_MQ` a `odoo.ventas`; **To register**.
+
+   ![Resumen del webhook](img/01-webhook-4-resumen.png)
+
+4. **Local test** y **Generate API**.
+
+   ![Generar DemoOdoo](img/01-webhook-5-generar.png)
+
 ### Cómo se levantan
 
 Cada proyecto generado trae `.env`, `docker-compose.yml`, `Dockerfile`, `runJar.sh` y `runJar.bat`:
@@ -267,6 +370,8 @@ Nuevo**.
 
 Mientras se elige cada campo, Odoo muestra la «Carga útil de ejemplo» con el JSON que enviará.
 
+![Acción Enviar notificación webhook](img/05-odoo-webhook.png)
+
 Para ver todo el ciclo en la torre de control, crear dos reglas más con la **misma acción y la
 misma URL**:
 
@@ -275,6 +380,8 @@ misma URL**:
   formulario). Agregar los productos antes de guardar: mientras sigue en cotización, los cambios
   no se reenvían porque el estado no cambia;
 - **Activar:** El estado está establecido como → **Cancelado** → la tarjeta pasa a CANCELADO.
+
+![Las tres reglas de automatización](img/05-odoo-reglas.png)
 
 En cada regla, **Aplicar en** debe tener el mismo estado que **Activar** (al duplicar una regla
 se copia el filtro anterior y la regla nunca se dispara). «Enviar» no genera eventos: en una
@@ -295,6 +402,8 @@ npm run dev                       # http://localhost:3040
 Al abrir, la pantalla se suscribe a `/topic/lgTableroPedidos` y pide el tablero a
 `/app/lgTableroPedidos`. Cada evento que procesa el ② vuelve a publicar el tablero en todas las
 pantallas abiertas.
+
+![Torre de control esperando pedidos](img/06-torre-vacia.png)
 
 ## Probar
 
