@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+option java_package = "com.demo.inventario.proto";
+option java_outer_classname = "ConsultarStockProto";
+
+service StockService {
+  rpc consultarStock(ConsultarStockRequest) returns (ConsultarStockResponse);
+}
+
+message ConsultarStockRequest {
+  string sku = 1;
+}
+
+message ConsultarStockResponse {
+  string sku = 1;
+  int32 cantidad = 2;
+  string bodega = 3;
+}

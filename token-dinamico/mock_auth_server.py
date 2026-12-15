@@ -14,11 +14,20 @@ Dos logins y tres endpoints protegidos:
                                     errors[].extensions.code = UNAUTHENTICATED (como Apollo)
        query    consultarSaldo(request:{clienteId}) -> {clienteId, saldo, moneda}
        mutation registrarEvento(request:{...})      -> {__typename}   (destino de un envío GraphQL)
+  POST /soap/inventario             SOAP 1.1; con token inválido responde 500 con un Fault
+                                    faultcode wsse:InvalidSecurityToken (como WS-Security)
+       ConsultarStockRequest{sku}          -> ConsultarStockResponse   token del login compartido
+       RegistrarMovimientoRequest{...}     -> RegistrarMovimientoResponse  token del login de facturas
+                                           (destino de un envío SOAP con login propio)
+gRPC (opcional, puerto 9096; necesita grpcio y grpcio-tools, ver README):
+  StockService/consultarStock            token del login compartido   (contratos/consultarStockGrpc.proto)
+  MovimientoService/registrarMovimiento  token del login de facturas  (contratos/registrarMovimientoGrpc.proto)
+  Con token inválido responde el estado UNAUTHENTICATED.
 Administración (sin token):
   GET  /admin/stats     logins y peticiones (ok / 401)
   POST /admin/revocar   invalida todos los tokens (para probar la renovación ante 401)
 
-Uso: python3 mock_auth_server.py [puerto]   (por defecto 8096)
+Uso: python3 mock_auth_server.py [puerto] [puerto_grpc]   (por defecto 8096 y 9096)
 """
 import json
 import re
@@ -33,7 +42,9 @@ LOGIN_TTL = 60          # vida del token del login compartido (s)
 FACTURAS_TTL = 120      # vida real del token de facturas (s); no se anuncia
 lock = threading.Lock()
 tokens = {}             # token -> (login, vence)
-stats = {"logins": {"compartido": 0, "facturas": 0}, "ok": 0, "401": 0, "graphql_unauthenticated": 0, "login_rechazado": 0}
+stats = {"logins": {"compartido": 0, "facturas": 0}, "ok": 0, "401": 0, "graphql_unauthenticated": 0, "soap_fault": 0,
+         "grpc_unauthenticated": 0, "login_rechazado": 0}
+NS = "http://demo.generate-service.com/inventario"
 
 
 def log(msg):
@@ -64,6 +75,15 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(data).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_xml(self, status, inner):
+        body = ('<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">'
+                f'<soapenv:Body>{inner}</soapenv:Body></soapenv:Envelope>').encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "text/xml; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -178,10 +198,96 @@ class Handler(BaseHTTPRequestHandler):
                 log(f"200 POST /graphql {op} {q[:200]}")
                 self.send(200, {"data": {op: {"__typename": "Evento"}}})
             return
+        if path == "/soap/inventario":
+            op = "RegistrarMovimiento" if "RegistrarMovimientoRequest" in raw else "ConsultarStock"
+            login = "facturas" if op == "RegistrarMovimiento" else "compartido"
+            action = self.headers.get("SOAPAction")
+            if not valido(self.headers.get("Authorization"), login):
+                with lock:
+                    stats["soap_fault"] += 1
+                log(f"500 SOAP {op} Fault wsse:InvalidSecurityToken (token ausente, vencido o de otro login)")
+                self.send_xml(500, '<soapenv:Fault><faultcode xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/'
+                              'oasis-200401-wss-wssecurity-secext-1.0.xsd">wsse:InvalidSecurityToken</faultcode>'
+                              '<faultstring>token no valido</faultstring></soapenv:Fault>')
+                return
+            with lock:
+                stats["ok"] += 1
+            def campo(n):
+                m = re.search(rf"<(?:\w+:)?{n}>([^<]*)<", raw)
+                return m.group(1) if m else ""
+            if op == "ConsultarStock":
+                sku = campo("sku")
+                log(f"200 SOAP ConsultarStock sku={sku} SOAPAction={action}")
+                self.send_xml(200, f'<inv:ConsultarStockResponse xmlns:inv="{NS}"><inv:sku>{sku}</inv:sku>'
+                              '<inv:cantidad>42</inv:cantidad><inv:bodega>PANAMA-01</inv:bodega></inv:ConsultarStockResponse>')
+            else:
+                log(f"200 SOAP RegistrarMovimiento pedidoId={campo('pedidoId')} estado={campo('estado')} "
+                    f"total={campo('total')} SOAPAction={action}")
+                self.send_xml(200, f'<inv:RegistrarMovimientoResponse xmlns:inv="{NS}">'
+                              '<inv:resultado>REGISTRADO</inv:resultado></inv:RegistrarMovimientoResponse>')
+            return
         self.send(404, {"error": "not found"})
+
+
+def start_grpc(port):
+    """Servidor gRPC con los .proto de contratos/ (mismos tokens que el login HTTP)."""
+    try:
+        import grpc
+        from grpc_tools import protoc
+    except ImportError:
+        log("gRPC desactivado: falta grpcio/grpcio-tools (ver README)")
+        return
+    import importlib
+    import os
+    import tempfile
+    from concurrent import futures
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "contratos")
+    out = tempfile.mkdtemp()
+    for proto in ("consultarStockGrpc.proto", "registrarMovimientoGrpc.proto"):
+        if protoc.main(["protoc", f"-I{here}", f"--python_out={out}", os.path.join(here, proto)]) != 0:
+            raise RuntimeError(f"no compila {proto}")
+    sys.path.insert(0, out)
+    stock = importlib.import_module("consultarStockGrpc_pb2")
+    mov = importlib.import_module("registrarMovimientoGrpc_pb2")
+
+    def protegido(context, login, op):
+        md = {k.lower(): v for k, v in context.invocation_metadata()}
+        if valido(md.get("authorization"), login):
+            with lock:
+                stats["ok"] += 1
+            return True
+        with lock:
+            stats["grpc_unauthenticated"] += 1
+        log(f"gRPC {op} UNAUTHENTICATED (token ausente, vencido o de otro login)")
+        context.abort(grpc.StatusCode.UNAUTHENTICATED, "token no valido")
+
+    def consultar(req, context):
+        protegido(context, "compartido", "consultarStock")
+        log(f"gRPC consultarStock sku={req.sku}")
+        return stock.ConsultarStockResponse(sku=req.sku, cantidad=42, bodega="PANAMA-01")
+
+    def registrar(req, context):
+        protegido(context, "facturas", "registrarMovimiento")
+        log(f"gRPC registrarMovimiento pedidoId={req.pedidoId} estado={req.estado} total={req.total}")
+        return mov.RegistrarMovimientoResponse(resultado="REGISTRADO")
+
+    server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
+    server.add_generic_rpc_handlers((
+        grpc.method_handlers_generic_handler("StockService", {"consultarStock": grpc.unary_unary_rpc_method_handler(
+            consultar, request_deserializer=stock.ConsultarStockRequest.FromString,
+            response_serializer=stock.ConsultarStockResponse.SerializeToString)}),
+        grpc.method_handlers_generic_handler("MovimientoService", {"registrarMovimiento": grpc.unary_unary_rpc_method_handler(
+            registrar, request_deserializer=mov.RegistrarMovimientoRequest.FromString,
+            response_serializer=mov.RegistrarMovimientoResponse.SerializeToString)}),
+    ))
+    server.add_insecure_port(f"0.0.0.0:{port}")
+    server.start()
+    log(f"gRPC en 0.0.0.0:{port} (texto plano)")
+    return server
 
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8096
+    grpc_server = start_grpc(int(sys.argv[2]) if len(sys.argv) > 2 else 9096)
     log(f"mock de token dinámico en http://0.0.0.0:{port}")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

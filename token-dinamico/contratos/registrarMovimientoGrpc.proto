@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+option java_package = "com.demo.movimiento.proto";
+option java_outer_classname = "RegistrarMovimientoProto";
+
+service MovimientoService {
+  rpc registrarMovimiento(RegistrarMovimientoRequest) returns (RegistrarMovimientoResponse);
+}
+
+message RegistrarMovimientoRequest {
+  int64 pedidoId = 1;
+  string estado = 2;
+  double total = 3;
+}
+
+message RegistrarMovimientoResponse {
+  string resultado = 1;
+}

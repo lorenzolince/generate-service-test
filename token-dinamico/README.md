@@ -10,6 +10,13 @@ Necesita solo Python 3:
 python3 -I mock_auth_server.py 8096
 ```
 
+Con gRPC (puerto 9096) necesita `grpcio` y `grpcio-tools`. Sin instalarlos en el equipo, con Docker:
+
+```bash
+docker run -d --name gs-mock-token --network host -v "$PWD":/mock:ro python:3.12-slim \
+  sh -c "pip install -q grpcio grpcio-tools && python -u /mock/mock_auth_server.py 8096 9096"
+```
+
 | Ruta | Para qué | Login que exige |
 |---|---|---|
 | `POST /auth/login` | login JSON `{"usuario":"gs","clave":"demo123"}`; responde `access_token` con `expires_in: 60` | — |
@@ -19,6 +26,8 @@ python3 -I mock_auth_server.py 8096
 | `POST /api/facturas` | origen REST | `/auth/token` |
 | `POST /api/notificaciones` | destino de un envío REST | `/auth/token` |
 | `POST /graphql` | origen y envío GraphQL; con un token inválido responde 200 con `UNAUTHENTICATED` | `/auth/login` |
+| `POST /soap/inventario` | SOAP 1.1: `ConsultarStock` (origen) y `RegistrarMovimiento` (destino de un envío); con un token inválido responde 500 con el Fault `wsse:InvalidSecurityToken` | `/auth/login` (consulta), `/auth/token` (movimiento) |
+| gRPC `localhost:9096` | `StockService/consultarStock` (origen) y `MovimientoService/registrarMovimiento` (destino de un envío); con un token inválido responde `UNAUTHENTICATED` | `/auth/login` (consulta), `/auth/token` (movimiento) |
 | `GET /admin/stats` | cuenta logins y respuestas | — |
 | `POST /admin/revocar` | invalida todos los tokens, para ver la renovación | — |
 
@@ -30,8 +39,16 @@ python3 -I mock_auth_server.py 8096
 | `consultarCliente.json` | REST | `GET`, path parameters: servidor `http://localhost:8096`, ruta `/api/clientes/{clienteId}` |
 | `emitirFactura.json` | REST | `POST` JSON a `http://localhost:8096/api/facturas` |
 | `consultarSaldo.graphqls` | GraphQL | `http://localhost:8096/graphql` (query `consultarSaldo`) |
+| `consultarStock.xsd` | SOAP | `http://localhost:8096/soap/inventario` |
+| `consultarStockGrpc.proto` | gRPC | `localhost:9096` |
 
-Envíos de ejemplo (Multi Tech): REST a `http://localhost:8096/api/notificaciones`, o GraphQL a `http://localhost:8096/graphql` con la mutation `registrarEvento`.
+Envíos de ejemplo (Multi Tech):
+- REST a `http://localhost:8096/api/notificaciones`.
+- GraphQL a `http://localhost:8096/graphql`, con la mutation `registrarEvento`.
+- SOAP a `http://localhost:8096/soap/inventario`, contrato `registrarMovimiento.xsd`.
+- gRPC a `localhost:9096`, contrato `registrarMovimientoGrpc.proto`.
+
+En SOAP, `…_AUTH_FAULTS` agrega códigos de Fault que también disparan el login, y `SOAP_<MÉTODO>_ACTION` / `SEND_<MÉTODO>_SOAP_ACTION` fijan el encabezado `SOAPAction`. En gRPC, `GRPC_<MÉTODO>_TLS` / `SEND_<MÉTODO>_GRPC_TLS` = `true` usa TLS.
 
 ## Variables del `.env` de la API generada
 
