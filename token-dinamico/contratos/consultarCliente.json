@@ -1,0 +1,10 @@
+{
+  "ConsultarClienteRequest": {
+    "clienteId": 7
+  },
+  "ConsultarClienteResponse": {
+    "clienteId": 7,
+    "nombre": "Cliente 7",
+    "saldo": 250.5
+  }
+}

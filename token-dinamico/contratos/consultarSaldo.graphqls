@@ -1,0 +1,13 @@
+type Query {
+  consultarSaldo(request: ConsultarSaldoRequest): ConsultarSaldoResponse
+}
+
+input ConsultarSaldoRequest {
+  clienteId: Int
+}
+
+type ConsultarSaldoResponse {
+  clienteId: Int
+  saldo: Float
+  moneda: String
+}

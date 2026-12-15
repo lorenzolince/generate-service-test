@@ -1,0 +1,13 @@
+{
+  "CrearPedidoRequest": {
+    "pedidoId": 1001,
+    "cliente": "ACME",
+    "monto": 150.75
+  },
+  "CrearPedidoResponse": {
+    "pedidoId": 1001,
+    "estado": "REGISTRADO",
+    "total": 150.75,
+    "atendidoPor": "api-pedidos"
+  }
+}

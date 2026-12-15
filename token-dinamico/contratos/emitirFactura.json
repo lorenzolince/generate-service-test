@@ -1,0 +1,10 @@
+{
+  "EmitirFacturaRequest": {
+    "pedidoId": 1001,
+    "monto": 150.75
+  },
+  "EmitirFacturaResponse": {
+    "facturaId": "F-1001",
+    "estado": "EMITIDA"
+  }
+}
